@@ -1,0 +1,13 @@
+EmployeeID,FirstName,LastName,Department,Title,ManagerEmployeeID,StartDate,EndDate,Status
+E1000,Sai,Kanth,IT,IAM Engineer,E1006,2026-11-01,,Active
+E1001,Claire,Dubois,Finance,Finance Manager,,2026-11-01,,Active
+E1002,Julien,Moreau,Finance,Accountant,E1001,2026-11-01,,Active
+E1003,Camille,Laurent,Finance,Financial Analyst,E1001,2026-11-01,,Active
+E1004,Sophie,Bernard,HR,HR Manager,,2026-11-01,,Active
+E1005,Thomas,Petit,HR,HR Officer,E1004,2026-11-01,,Active
+E1006,Nicolas,Roux,IT,IT Manager,,2026-11-01,,Active
+E1007,Lea,Fontaine,IT,Helpdesk Technician,E1006,2026-11-01,,Active
+E1008,Antoine,Girard,Sales,Sales Manager,,2026-11-01,,Active
+E1009,Manon,Lefebvre,Sales,Sales Representative,E1008,2026-11-01,,Active
+E1010,Hugo,Mercier,Sales,Sales Representative,E1008,2026-11-01,,Active
+E1099,Leaver,Test,Sales,Sales Representative,E1008,2026-11-01,,Active
