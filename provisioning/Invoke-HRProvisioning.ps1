@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    HR-driven provisioning for corp.lab: joiners and movers.
+    HR-driven provisioning for corp.lab: joiners, movers and leavers.
 
 .DESCRIPTION
     Reads the HR export (the source of truth) and brings Active Directory in line with it.
@@ -11,11 +11,14 @@
                                                       swap the department group
       UPDATE   Title, manager, OU or group drifted  -> fix it
       START    Pre-hire account reaches start date -> enable it
+      LEAVER   Status = Leaver, or end date passed  -> disable the account, remove every group,
+                                                      move it to the Disabled OU, stamp the description
 
     Rules:
       - Accounts are matched on EmployeeID only, never on names.
       - Every row is validated before it touches AD. Bad rows are rejected, not guessed at.
-      - Leavers (Status other than Active) are left to the leaver process.
+      - A leaver is disabled FIRST (cuts access fastest), then stripped of groups, then moved.
+      - A disabled leaver who reappears as Active is NOT re-enabled automatically: rehires need a human.
       - Passwords are generated straight into a SecureString. They are never shown or logged.
       - -WhatIf does a full dry run: it reports every change without making any.
 
@@ -31,7 +34,8 @@
 param(
     [string]$HrFile    = 'C:\IDP\hr\employees.csv',
     [string]$LogDir    = 'C:\IDP\logs',
-    [string]$BaseOU    = 'OU=Employees,DC=corp,DC=lab',
+    [string]$BaseOU     = 'OU=Employees,DC=corp,DC=lab',
+    [string]$DisabledOU = 'OU=Disabled,DC=corp,DC=lab',
     [string]$UpnSuffix = 'adigoppularamakanthhotmail.onmicrosoft.com'
 )
 
@@ -41,7 +45,7 @@ Import-Module ActiveDirectory
 $AllowedDepartments = @('Finance', 'HR', 'IT', 'Sales')
 $Today   = (Get-Date).Date
 $LogFile = Join-Path $LogDir ('provisioning-{0:yyyyMMdd}.log' -f (Get-Date))
-$Summary = [ordered]@{ Created = 0; Moved = 0; Updated = 0; Started = 0; Unchanged = 0; Skipped = 0; Errors = 0 }
+$Summary = [ordered]@{ Created = 0; Moved = 0; Updated = 0; Started = 0; Left = 0; Unchanged = 0; Skipped = 0; Errors = 0 }
 
 New-Item -ItemType Directory -Path $LogDir -Force -WhatIf:$false | Out-Null
 
@@ -113,6 +117,7 @@ function Test-HrRow {
     if ($Row.ManagerEmployeeID -eq $Row.EmployeeID)           { $problems += 'employee cannot be their own manager' }
     if (-not (ConvertTo-HrDate $Row.StartDate))                { $problems += 'invalid StartDate' }
     if ($Row.EndDate -and -not (ConvertTo-HrDate $Row.EndDate)) { $problems += 'invalid EndDate' }
+    if ($Row.Status -notin 'Active', 'Leaver')                 { $problems += "unknown Status '$($Row.Status)'" }
     $problems
 }
 
@@ -167,6 +172,8 @@ foreach ($d in $AllowedDepartments) {
     Get-ADOrganizationalUnit -Identity "OU=$d,$BaseOU" | Out-Null          # throws if an OU is missing
 }
 
+Get-ADOrganizationalUnit -Identity $DisabledOU | Out-Null                    # throws if the Disabled OU is missing
+
 Write-JmlLog -Level INFO -Id '-' -Text "Run started. HR file: $HrFile ($($rows.Count) rows)"
 
 # ---------------------------------------------------------------- reconcile
@@ -181,9 +188,72 @@ foreach ($row in $rows) {
             continue
         }
 
-        if ($row.Status -ne 'Active') {
-            Write-JmlLog -Level SKIP -Id $id -Text "Status '$($row.Status)': handled by the leaver process"
-            $Summary.Skipped++
+        # ------------------------------------------------ LEAVER
+        $endDate  = ConvertTo-HrDate $row.EndDate
+        $isLeaver = ($row.Status -eq 'Leaver') -or ($endDate -and $endDate -lt $Today)
+        if ($isLeaver) {
+            $found = @(Get-ADUser -Filter "EmployeeID -eq '$id'" -Properties MemberOf, Description, Enabled)
+            if ($found.Count -eq 0) {
+                Write-JmlLog -Level SKIP -Id $id -Text 'Leaver has no AD account: nothing to do'
+                $Summary.Skipped++
+                continue
+            }
+            if ($found.Count -gt 1) {
+                Write-JmlLog -Level ERROR -Id $id -Text "$($found.Count) AD accounts share this EmployeeID. Manual review needed."
+                $Summary.Errors++
+                continue
+            }
+
+            $user    = $found[0]
+            $uid     = $user.ObjectGUID.ToString()
+            $sam     = $user.SamAccountName
+            $label   = "$id ($sam)"
+            $changes = @()
+
+            # 1. Disable first: this is what actually cuts access.
+            if ($user.Enabled) {
+                if ($PSCmdlet.ShouldProcess($label, 'Disable account (leaver)')) {
+                    Disable-ADAccount -Identity $uid
+                }
+                $changes += 'disabled'
+            }
+
+            # 2. Remove every group membership (Domain Users is the primary group and stays).
+            foreach ($groupDN in @($user.MemberOf)) {
+                $groupName = ($groupDN -split ',')[0] -replace '^CN='
+                if ($PSCmdlet.ShouldProcess($label, "Remove from $groupName")) {
+                    Remove-ADGroupMember -Identity $groupDN -Members $sam -Confirm:$false
+                }
+                $changes += "-$groupName"
+            }
+
+            # 3. Park the account in the Disabled OU (kept for the retention period, then deleted).
+            $currentOU = ($user.DistinguishedName -split ',', 2)[1]
+            if ($currentOU -ne $DisabledOU) {
+                if ($PSCmdlet.ShouldProcess($label, "Move to $DisabledOU")) {
+                    Move-ADObject -Identity $uid -TargetPath $DisabledOU
+                }
+                $changes += 'OU -> Disabled'
+            }
+
+            # 4. Leave an audit trail on the account itself.
+            if (-not ([string]$user.Description -like 'Leaver*')) {
+                $lastDay = if ($endDate) { $endDate } else { $Today }
+                $stamp   = 'Leaver: last day {0:yyyy-MM-dd}, disabled by HR process {1:yyyy-MM-dd HH:mm:ss}' -f $lastDay, (Get-Date)
+                if ($PSCmdlet.ShouldProcess($label, 'Stamp description')) {
+                    Set-ADUser -Identity $uid -Description $stamp
+                }
+                $changes += 'description stamped'
+            }
+
+            if ($changes.Count -eq 0) {
+                Write-JmlLog -Level INFO -Id $id -Text "UNCHANGED $sam (leaver already processed)"
+                $Summary.Unchanged++
+            }
+            else {
+                Write-JmlLog -Level CHANGE -Id $id -Text "LEAVER  $sam`: $($changes -join ', ')"
+                $Summary.Left++
+            }
             continue
         }
 
@@ -250,6 +320,11 @@ foreach ($row in $rows) {
 
         # ------------------------------------------------ existing account: MOVER / UPDATE / START
         $user    = $found[0]
+        if (-not $user.Enabled -and [string]$user.Description -like 'Leaver*') {
+            Write-JmlLog -Level ERROR -Id $id -Text "Rehire? $($user.SamAccountName) is a processed leaver but HR says Active. Not re-enabled automatically: manual review needed."
+            $Summary.Errors++
+            continue
+        }
         $uid     = $user.ObjectGUID.ToString()        # stable identity: survives the OU move
         $sam     = $user.SamAccountName
         $label   = "$id ($sam)"
