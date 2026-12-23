@@ -1,7 +1,7 @@
 EmployeeID,FirstName,LastName,Department,Title,ManagerEmployeeID,StartDate,EndDate,Status
 E1000,Sai,Kanth,IT,IAM Engineer,E1006,2026-11-01,,Active
 E1001,Claire,Dubois,Finance,Finance Manager,,2026-11-01,,Active
-E1002,Julien,Moreau,Finance,Accountant,E1001,2026-11-01,,Active
+E1002,Julien,Moreau,Sales,Sales Representative,E1008,2026-11-01,,Active
 E1003,Camille,Laurent,Finance,Financial Analyst,E1001,2026-11-01,,Active
 E1004,Sophie,Bernard,HR,HR Manager,,2026-11-01,,Active
 E1005,Thomas,Petit,HR,HR Officer,E1004,2026-11-01,,Active
