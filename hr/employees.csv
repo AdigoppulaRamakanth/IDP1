@@ -10,6 +10,6 @@ E1007,Lea,Fontaine,IT,Helpdesk Technician,E1006,2026-11-01,,Active
 E1008,Antoine,Girard,Sales,Sales Manager,,2026-11-01,,Active
 E1009,Manon,Lefebvre,Sales,Sales Representative,E1008,2026-11-01,,Active
 E1010,Hugo,Mercier,Sales,Sales Representative,E1008,2026-11-01,,Active
-E1099,Leaver,Test,Sales,Sales Representative,E1008,2026-11-01,,Active
+E1099,Leaver,Test,Sales,Sales Representative,E1008,2026-11-01,2026-12-23,Leaver
 E1011,Inès,Benali,HR,HR Officer,E1004,2026-12-23,,Active
 E1012,Lucas,Martin,IT,Helpdesk Technician,E1006,2027-01-04,,Active
