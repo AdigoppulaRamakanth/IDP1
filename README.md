@@ -28,4 +28,5 @@ Host: Fedora + KVM (virt-manager), 16 GB RAM.
 - [x] Day 4: CA01 + AD CS (ESC1, ESC4, ESC8 planted, auditing on)
 - [x] Day 5: Entra ID tenant + Cloud Sync (hybrid, Employees OU scoped)
 - [x] Day 6: HR-driven provisioning (joiner, mover, pre-hire) + CI pipeline
-- [ ] Day 7: Leaver automation + leaver timing test
+- [x] Day 7: Leaver automation + timed leaver test (report in reports/leaver-test.md)
+- [ ] Day 8: Access reviews
